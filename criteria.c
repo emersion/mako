@@ -437,6 +437,11 @@ ssize_t apply_each_criteria(struct wl_list *criteria_list,
 		}
 	}
 
+	// If `notif` changes its layer, ensure the new layer is created and mark
+	// the old layer dirty.
+	struct mako_surface *old_surface = notif->surface;
+	notif->surface = NULL;
+
 	struct mako_surface *surface;
 	wl_list_for_each(surface, &notif->state->surfaces, link) {
 		if (!strcmp(surface->configured_output, notif->style.output) &&
@@ -450,6 +455,10 @@ ssize_t apply_each_criteria(struct wl_list *criteria_list,
 	if (!notif->surface) {
 		notif->surface = create_surface(notif->state, notif->style.output,
 			notif->style.layer, notif->style.anchor);
+	}
+
+	if (old_surface && old_surface != notif->surface) {
+		set_dirty(old_surface);
 	}
 
 	return match_count;
