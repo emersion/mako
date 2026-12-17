@@ -7,7 +7,9 @@
 #include <wayland-client.h>
 #include <string.h>
 
+#include "mako.h"
 #include "pool-buffer.h"
+#include "wayland.h"
 
 static void randname(char *buf) {
 	struct timespec ts;
@@ -54,7 +56,13 @@ static int create_shm_file(off_t size) {
 
 static void buffer_handle_release(void *data, struct wl_buffer *wl_buffer) {
 	struct pool_buffer *buffer = data;
-	buffer->busy = false;
+	struct mako_surface *surface = buffer->attached_to;
+	buffer->attached_to = NULL;
+
+	if (surface->waiting_for_buffer) {
+		surface->waiting_for_buffer = false;
+		send_frame(surface);
+	}
 }
 
 static const struct wl_buffer_listener buffer_listener = {
@@ -121,16 +129,19 @@ void finish_buffer(struct pool_buffer *buffer) {
 	memset(buffer, 0, sizeof(struct pool_buffer));
 }
 
-struct pool_buffer *get_next_buffer(struct wl_shm *shm,
-		struct pool_buffer pool[static 2], uint32_t width, uint32_t height) {
+struct pool_buffer *get_next_buffer(struct mako_surface *surface,
+		uint32_t width, uint32_t height) {
 	struct pool_buffer *buffer = NULL;
 	for (size_t i = 0; i < 2; ++i) {
-		if (pool[i].busy) {
+		if (surface->buffers[i].attached_to != NULL) {
 			continue;
 		}
-		buffer = &pool[i];
+		buffer = &surface->buffers[i];
 	}
 	if (!buffer) {
+		// The frame callback can arrive before either buffer is released.
+		// Resume the pending redraw on the first wl_buffer.release.
+		surface->waiting_for_buffer = true;
 		return NULL;
 	}
 
@@ -139,7 +150,7 @@ struct pool_buffer *get_next_buffer(struct wl_shm *shm,
 	}
 
 	if (!buffer->buffer) {
-		if (!create_buffer(shm, buffer, width, height)) {
+		if (!create_buffer(surface->state->shm, buffer, width, height)) {
 			return NULL;
 		}
 	}

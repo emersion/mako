@@ -41,7 +41,7 @@ struct mako_surface {
 
 	int32_t width, height;
 	struct pool_buffer buffers[2];
-	struct pool_buffer *current_buffer;
+	bool waiting_for_buffer;
 };
 
 struct mako_state {
