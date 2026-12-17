@@ -45,8 +45,6 @@ static const struct wl_output_listener output_listener = {
 	.description = noop,
 };
 
-static void send_frame(struct mako_surface *surface);
-
 static void create_output(struct mako_state *state,
 		struct wl_output *wl_output, uint32_t global_name) {
 	struct mako_output *output = calloc(1, sizeof(struct mako_output));
@@ -587,7 +585,7 @@ static struct mako_output *get_configured_output(struct mako_surface *surface) {
 static void schedule_frame_and_commit(struct mako_surface *surface);
 
 // Draw and commit a new frame.
-static void send_frame(struct mako_surface *surface) {
+void send_frame(struct mako_surface *surface) {
 	struct mako_state *state = surface->state;
 
 	if (wl_list_empty(&state->outputs)) {
@@ -600,17 +598,19 @@ static void send_frame(struct mako_surface *surface) {
 		scale = surface->surface_output->scale;
 	}
 
-	surface->current_buffer =
-		get_next_buffer(state->shm, surface->buffers,
+	struct pool_buffer *buffer = get_next_buffer(surface,
 		surface->width * scale, surface->height * scale);
-	if (surface->current_buffer == NULL) {
-		fprintf(stderr, "no buffer available\n");
+	if (buffer == NULL) {
+		if (!surface->waiting_for_buffer) {
+			fprintf(stderr, "failed to allocate buffer\n");
+			surface->dirty = false;
+		}
 		return;
 	}
 
 	struct mako_output *output = get_configured_output(surface);
 	int width = 0, height = 0;
-	render(surface, surface->current_buffer, scale, &width, &height);
+	render(surface, buffer, scale, &width, &height);
 
 	// There are two cases where we want to tear down the surface: zero
 	// notifications (height = 0) or moving between outputs.
@@ -708,8 +708,8 @@ static void send_frame(struct mako_surface *surface) {
 
 	wl_surface_set_buffer_scale(surface->surface, scale);
 	wl_surface_damage_buffer(surface->surface, 0, 0, INT32_MAX, INT32_MAX);
-	wl_surface_attach(surface->surface, surface->current_buffer->buffer, 0, 0);
-	surface->current_buffer->busy = true;
+	wl_surface_attach(surface->surface, buffer->buffer, 0, 0);
+	buffer->attached_to = surface;
 
 	// Schedule a frame in case the state becomes dirty again
 	schedule_frame_and_commit(surface);
