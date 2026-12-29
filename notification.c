@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <ctype.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -422,6 +423,12 @@ void notification_execute_binding(struct mako_notification *notif,
 
 				char id_str[32];
 				snprintf(id_str, sizeof(id_str), "%" PRIu32, notif->id);
+
+				// The event loop blocks some signals to read them from a
+				// signalfd. The mask survives exec, so reset it.
+				sigset_t mask;
+				sigemptyset(&mask);
+				sigprocmask(SIG_SETMASK, &mask, NULL);
 
 				char *const argv[] = { "sh", "-c", cmd, "sh", id_str, NULL };
 				execvp("sh", argv);
